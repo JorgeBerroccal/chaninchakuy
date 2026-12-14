@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Chaninchakuy</string>
+    <string name="title_activity_main">Chaninchakuy</string>
+    <string name="package_name">com.jorgeberrocal.chaninchakuy</string>
+    <string name="custom_url_scheme">com.jorgeberrocal.chaninchakuy</string>
+</resources>
