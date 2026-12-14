@@ -1,6 +1,16 @@
 import { useSyncExternalStore } from 'react';
 import { DIAS_ENTRE_TESTS, nivelDe, type Nivel } from '../data/escala';
-import { ESCALONES, PTS_POR_ESCALON, PILARES, RETOS, RETOS_SEMANA, type Pilar, type Reto } from '../data/retos';
+import { TOTAL_ESCALONES, PTS_POR_ESCALON, PILARES, RETOS, RETOS_SEMANA, type Pilar, type Reto } from '../data/retos';
+import { AVATAR_INICIAL, type AvatarCfg } from '../data/avatar';
+
+export type Idioma = 'es' | 'en' | 'zh';
+export type Tema = 'sistema' | 'claro' | 'oscuro';
+export interface Ajustes {
+  idioma: Idioma;
+  tema: Tema;
+  leerVoz: boolean;
+  nivelVisto: number; // último escalón celebrado
+}
 
 // ---------- Tipos ----------
 export interface Perfil {
@@ -8,7 +18,8 @@ export interface Perfil {
   codigo: string; // código anónimo para exportar datos
   edad?: number;
   sexo?: string;
-  ciclo?: string;
+  ciclo?: string; // (versiones anteriores)
+  avatar: AvatarCfg;
   creado: string; // ISO
 }
 
@@ -45,6 +56,7 @@ export interface Estado {
   retos: RetoCumplido[];
   eventos: Evento[];
   ultimaSesion: string | null;
+  ajustes: Ajustes;
 }
 
 const KEY = 'chaninchakuy.v1';
@@ -57,14 +69,24 @@ const vacio: Estado = {
   retos: [],
   eventos: [],
   ultimaSesion: null,
+  ajustes: { idioma: idiomaDispositivo(), tema: 'sistema', leerVoz: true, nivelVisto: 1 },
 };
+
+function idiomaDispositivo(): Idioma {
+  const l = (typeof navigator !== 'undefined' ? navigator.language : 'es').toLowerCase();
+  if (l.startsWith('zh')) return 'zh';
+  if (l.startsWith('en')) return 'en';
+  return 'es';
+}
 
 function cargar(): Estado {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return { ...vacio };
     const data = JSON.parse(raw);
-    return { ...vacio, ...data };
+    const e: Estado = { ...vacio, ...data, ajustes: { ...vacio.ajustes, ...(data.ajustes ?? {}) } };
+    if (e.perfil && !e.perfil.avatar) e.perfil = { ...e.perfil, avatar: { ...AVATAR_INICIAL } };
+    return e;
   } catch {
     return { ...vacio };
   }
@@ -125,24 +147,6 @@ export function lunesDe(dia: string): string {
   return sumarDias(dia, -dow);
 }
 
-const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
-
-export function nombreDia(dia: string): string {
-  const t = hoy();
-  if (dia === t) return 'Hoy';
-  if (dia === sumarDias(t, -1)) return 'Ayer';
-  const [y, m, d] = dia.split('-').map(Number);
-  const f = new Date(y, m - 1, d);
-  const nom = DIAS_SEMANA[f.getDay()];
-  return `${nom.charAt(0).toUpperCase() + nom.slice(1)} ${d} ${MESES[m - 1]}`;
-}
-
-export function fechaCorta(iso: string): string {
-  const f = new Date(iso);
-  return `${f.getDate()} ${MESES[f.getMonth()]}`;
-}
-
 // ---------- Acciones ----------
 function evento(tipo: TipoEvento, base: Estado = estado): Evento[] {
   return [...base.eventos, { ts: new Date().toISOString(), tipo }];
@@ -153,6 +157,10 @@ function codigoAnonimo(): string {
   let s = '';
   for (let i = 0; i < 5; i++) s += abc[Math.floor(Math.random() * abc.length)];
   return 'CH-' + s;
+}
+
+export function cambiarAjustes(c: Partial<Ajustes>) {
+  guardar({ ...estado, ajustes: { ...estado.ajustes, ...c } });
 }
 
 export function registrar(datos: Omit<Perfil, 'codigo' | 'creado'>) {
@@ -245,7 +253,7 @@ export function registrarCharla() {
 }
 
 export function borrarTodo() {
-  guardar({ ...vacio });
+  guardar({ ...vacio, ajustes: { ...estado.ajustes, nivelVisto: 1 } });
 }
 
 // ---------- Cálculos ----------
@@ -287,10 +295,15 @@ export function puntos(e: Estado = estado): number {
 }
 
 export function escalon(pts: number) {
-  const n = Math.min(ESCALONES.length, Math.floor(pts / PTS_POR_ESCALON) + 1);
-  const max = n === ESCALONES.length;
+  const n = Math.min(TOTAL_ESCALONES, Math.floor(pts / PTS_POR_ESCALON) + 1);
+  const max = n === TOTAL_ESCALONES;
   const enEscalon = max ? PTS_POR_ESCALON : pts - (n - 1) * PTS_POR_ESCALON;
-  return { n, nombre: ESCALONES[n - 1], enEscalon, meta: PTS_POR_ESCALON, max };
+  return { n, enEscalon, meta: PTS_POR_ESCALON, max };
+}
+
+/** Puntos necesarios para llegar al escalón n */
+export function ptsParaEscalon(n: number) {
+  return (n - 1) * PTS_POR_ESCALON;
 }
 
 function diasActivos(e: Estado): Set<string> {
@@ -365,8 +378,6 @@ export function diasDeUso(e: Estado = estado): number {
 
 export interface Insignia {
   id: string;
-  nombre: string;
-  detalle: string;
   ganada: boolean;
 }
 
@@ -375,20 +386,20 @@ export function insignias(e: Estado = estado): Insignia[] {
   const logros = totalLogros(e);
   const best = mejorRacha(e);
   const charlas = e.eventos.filter((ev) => ev.tipo === 'yachay').length;
-  const valiente = e.retos.filter((r) => RETOS.find((x) => x.id === r.retoId)?.pilar === 'Confío en mí').length;
+  const valiente = e.retos.filter((r) => RETOS.find((x) => x.id === r.retoId)?.pilar === 'confio').length;
   const pts = puntos(e);
   return [
-    { id: 'test', nombre: 'Punto de partida', detalle: 'Hiciste tu primer test', ganada: e.mediciones.length >= 1 },
-    { id: 'reto1', nombre: 'Primer reto', detalle: 'Cumpliste tu primer reto', ganada: retos >= 1 },
-    { id: 'logro1', nombre: 'Primer logro', detalle: 'Anotaste tu primer logro', ganada: logros >= 1 },
-    { id: 'charla', nombre: 'Buen diálogo', detalle: 'Conversaste con Yachay', ganada: charlas >= 1 },
-    { id: 'r3', nombre: 'Racha de 3', detalle: '3 días seguidos', ganada: best >= 3 },
-    { id: 'r7', nombre: 'Racha de 7', detalle: '7 días seguidos', ganada: best >= 7 },
-    { id: 'valiente', nombre: 'Valiente', detalle: '5 retos de «Confío en mí»', ganada: valiente >= 5 },
-    { id: 'retos10', nombre: '10 retos', detalle: 'Cumpliste 10 retos', ganada: retos >= 10 },
-    { id: 'logros30', nombre: '30 logros', detalle: 'Anotaste 30 logros', ganada: logros >= 30 },
-    { id: 'esc3', nombre: 'Escalón 3', detalle: 'Llegaste a Autoconfianza', ganada: pts >= 2 * PTS_POR_ESCALON },
-    { id: 'test2', nombre: 'Sigo subiendo', detalle: 'Repetiste el test', ganada: e.mediciones.length >= 2 },
-    { id: 'r30', nombre: 'Racha de 30', detalle: '30 días seguidos', ganada: best >= 30 },
+    { id: 'test', ganada: e.mediciones.length >= 1 },
+    { id: 'reto1', ganada: retos >= 1 },
+    { id: 'logro1', ganada: logros >= 1 },
+    { id: 'charla', ganada: charlas >= 1 },
+    { id: 'r3', ganada: best >= 3 },
+    { id: 'r7', ganada: best >= 7 },
+    { id: 'valiente', ganada: valiente >= 5 },
+    { id: 'retos10', ganada: retos >= 10 },
+    { id: 'logros30', ganada: logros >= 30 },
+    { id: 'esc3', ganada: pts >= 2 * PTS_POR_ESCALON },
+    { id: 'test2', ganada: e.mediciones.length >= 2 },
+    { id: 'r30', ganada: best >= 30 },
   ];
 }

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { FranjaWari, Icon } from './Icon';
 import { useNav } from '../lib/nav';
+import { useT } from '../i18n';
 
 export function Encabezado({
   titulo,
@@ -18,11 +19,12 @@ export function Encabezado({
   id: string;
 }) {
   const { atras } = useNav();
+  const t = useT();
   return (
     <header className="encabezado">
       <div className="encabezado-fila">
         {volver && (
-          <button className="icono-btn" onClick={atras} aria-label="Volver">
+          <button className="icono-btn" onClick={atras} aria-label={t.comun.volver}>
             <Icon name="back" />
           </button>
         )}

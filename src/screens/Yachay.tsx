@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNav } from '../lib/nav';
-import { agregarLogro, registrarCharla, useEstado } from '../lib/store';
-import { CIERRE_TEXTOS, responder, saludo, saludoNuevo, type Paso, type Respuesta } from '../lib/yachay';
+import { agregarLogro, cambiarAjustes, registrarCharla, useEstado } from '../lib/store';
+import { cierre, especial, responder, saludo, saludoNuevo, type Paso, type Respuesta } from '../lib/yachay';
+import { callar, dejarDeEscuchar, escuchar, hablar, type ErrorVoz } from '../lib/voz';
+import { useT } from '../i18n';
 import { Encabezado } from '../components/Encabezado';
 import { Icon } from '../components/Icon';
 
@@ -12,50 +14,76 @@ interface Msg {
 }
 
 // La conversación se conserva mientras la app esté abierta
-let memoriaChat: { msgs: Msg[]; paso: Paso; opciones: string[]; logro?: string } | null = null;
+let memoriaChat: { idioma: string; msgs: Msg[]; paso: Paso; opciones: string[]; logro?: string } | null = null;
 
 export default function Yachay() {
   const { aviso } = useNav();
+  const t = useT();
+  const b = t.bot;
   const e = useEstado();
   const nombre = e.perfil?.nombre ?? '';
-  const inicio = saludo(nombre);
-  const [msgs, setMsgs] = useState<Msg[]>(memoriaChat?.msgs ?? inicio.textos.map((t) => ({ de: 'yachay', texto: t })));
-  const [paso, setPaso] = useState<Paso>(memoriaChat?.paso ?? inicio.siguiente);
-  const [opciones, setOpciones] = useState<string[]>(memoriaChat?.opciones ?? inicio.opciones ?? []);
-  const [logro, setLogro] = useState<string | undefined>(memoriaChat?.logro);
+  const leerVoz = e.ajustes.leerVoz;
+  const previo = memoriaChat?.idioma === t.codigo ? memoriaChat : null;
+  const inicio = saludo(b, nombre);
+  const [msgs, setMsgs] = useState<Msg[]>(previo?.msgs ?? inicio.textos.map((x) => ({ de: 'yachay', texto: x })));
+  const [paso, setPaso] = useState<Paso>(previo?.paso ?? inicio.siguiente);
+  const [opciones, setOpciones] = useState<string[]>(previo?.opciones ?? inicio.opciones ?? []);
+  const [logro, setLogro] = useState<string | undefined>(previo?.logro);
   const [texto, setTexto] = useState('');
   const [escribiendo, setEscribiendo] = useState(false);
-  const memoria = useRef<{ frase?: string }>({});
+  const [oyendo, setOyendo] = useState(false);
   const fin = useRef<HTMLDivElement>(null);
   const contada = useRef(false);
+  const porVoz = useRef(false); // la última respuesta fue por voz → seguir en modo conversación
+  const vivo = useRef(true);
+  const leerRef = useRef(leerVoz);
+  leerRef.current = leerVoz;
 
   useEffect(() => {
-    memoriaChat = { msgs, paso, opciones, logro };
-  }, [msgs, paso, opciones, logro]);
+    vivo.current = true;
+    if (!previo && leerRef.current) hablar(inicio.textos.join(' '), t.locale);
+    return () => {
+      vivo.current = false;
+      callar();
+      dejarDeEscuchar();
+    };
+  }, []);
+
+  useEffect(() => {
+    memoriaChat = { idioma: t.codigo, msgs, paso, opciones, logro };
+  }, [msgs, paso, opciones, logro, t.codigo]);
 
   useEffect(() => {
     fin.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [msgs, escribiendo, opciones, logro]);
+  }, [msgs, escribiendo, opciones, logro, oyendo]);
 
   const decir = (r: Respuesta) => {
     setEscribiendo(true);
     setOpciones([]);
-    r.textos.forEach((t, i) => {
-      window.setTimeout(() => {
-        setMsgs((m) => [...m, { de: 'yachay', texto: t, crisis: r.crisis }]);
+    setPaso(r.siguiente);
+    r.textos.forEach((x, i) => {
+      window.setTimeout(async () => {
+        if (!vivo.current) return;
+        setMsgs((m) => [...m, { de: 'yachay', texto: x, crisis: r.crisis }]);
         if (i === r.textos.length - 1) {
           setEscribiendo(false);
           setOpciones(r.opciones ?? []);
           setLogro(r.ofrecerLogro);
+          if (leerRef.current) {
+            await hablar(r.textos.join(' '), t.locale);
+            // Modo conversación: si respondiste por voz, Yachay vuelve a escucharte
+            if (vivo.current && porVoz.current && !r.ofrecerLogro && !r.crisis && r.siguiente !== 'saludo') escucharAhora();
+          }
         }
-      }, 650 * (i + 1));
+      }, 600 * (i + 1));
     });
-    setPaso(r.siguiente);
   };
 
-  const enviar = (t: string) => {
-    const limpio = t.trim();
+  const enviar = (x: string, voz = false) => {
+    const limpio = x.trim();
     if (!limpio || escribiendo) return;
+    porVoz.current = voz;
+    callar();
     setMsgs((m) => [...m, { de: 'yo', texto: limpio }]);
     setTexto('');
     setLogro(undefined);
@@ -63,69 +91,104 @@ export default function Yachay() {
       contada.current = true;
       registrarCharla();
     }
-    if (paso === 'saludo' && /^por hoy est[aá] bien$/i.test(limpio)) {
-      decir({ textos: ['Perfecto. Aquí estaré cuando me necesites. ¡Cuídate!'], siguiente: 'saludo', opciones: [] });
-      return;
-    }
-    if (paso === 'saludo' && /^s[ií], otra cosa$/i.test(limpio)) {
-      decir({ textos: ['Cuéntame, te escucho.'], siguiente: 'saludo' });
-      return;
-    }
-    if (/^quiero seguir conversando$/i.test(limpio)) {
-      decir({ textos: ['Claro. ¿Cómo te sientes ahora?'], siguiente: 'saludo', opciones: ['Un poco mejor', 'Igual', 'Mal'] });
-      return;
-    }
-    decir(responder(paso, limpio, memoria.current));
+    decir(especial(b, paso, limpio) ?? responder(b, paso, limpio));
   };
 
   const anotar = (si: boolean) => {
+    porVoz.current = false;
     if (si && logro) {
       agregarLogro(logro, 'yachay');
-      setMsgs((m) => [...m, { de: 'yo', texto: 'Sí, anótalo' }]);
+      setMsgs((m) => [...m, { de: 'yo', texto: t.yachay.siAnotalo }]);
       setLogro(undefined);
-      decir({ textos: CIERRE_TEXTOS, siguiente: 'saludo', opciones: ['Sí, otra cosa', 'Por hoy está bien'] });
-      aviso('Anotado en tu diario +5 pts');
+      decir(cierre(b));
+      aviso(t.yachay.anotado);
     } else {
-      setMsgs((m) => [...m, { de: 'yo', texto: 'No, gracias' }]);
+      setMsgs((m) => [...m, { de: 'yo', texto: t.yachay.noGracias }]);
       setLogro(undefined);
-      decir(saludoNuevo());
+      decir(saludoNuevo(b));
     }
   };
 
+  const oyendoRef = useRef(false);
+  const escucharAhora = async () => {
+    if (oyendoRef.current) {
+      dejarDeEscuchar();
+      oyendoRef.current = false;
+      setOyendo(false);
+      return;
+    }
+    await callar();
+    oyendoRef.current = true;
+    setOyendo(true);
+    try {
+      const dicho = await escuchar(t.locale);
+      if (!vivo.current || !oyendoRef.current) return;
+      oyendoRef.current = false;
+      setOyendo(false);
+      enviar(dicho, true);
+    } catch (err) {
+      if (!vivo.current) return;
+      const cancelado = !oyendoRef.current;
+      oyendoRef.current = false;
+      setOyendo(false);
+      porVoz.current = false;
+      if (cancelado) return;
+      const k = err as ErrorVoz;
+      aviso(k === 'sin_soporte' ? t.yachay.sinMicro : k === 'sin_permiso' ? t.yachay.permisoMicro : t.yachay.noEntendi);
+    }
+  };
+
+  const alternarVoz = () => {
+    const nuevo = !leerVoz;
+    cambiarAjustes({ leerVoz: nuevo });
+    if (!nuevo) callar();
+    aviso(nuevo ? t.yachay.vozActivada : t.yachay.vozDesactivada);
+  };
+
   const reiniciar = () => {
-    const s = saludo(nombre);
+    callar();
+    const s = saludo(b, nombre);
     memoriaChat = null;
     contada.current = false;
-    setMsgs(s.textos.map((t) => ({ de: 'yachay', texto: t })));
+    porVoz.current = false;
+    setMsgs(s.textos.map((x) => ({ de: 'yachay', texto: x })));
     setPaso(s.siguiente);
     setOpciones(s.opciones ?? []);
     setLogro(undefined);
+    if (leerVoz) hablar(s.textos.join(' '), t.locale);
   };
+
+  const [avisoA, avisoB] = t.yachay.aviso.split('{linea}');
 
   return (
     <div className="pantalla con-nav" style={{ paddingBottom: 'calc(var(--nav-h) + 80px + env(safe-area-inset-bottom))' }}>
       <Encabezado
         id="wy"
         izquierda={
-          <span className="avatar" style={{ background: 'var(--teal)', color: '#fff' }} aria-hidden="true">
+          <span className="avatar" style={{ background: 'var(--teal-btn)', color: 'var(--teal-btn-texto)' }} aria-hidden="true">
             <Icon name="bot" size={22} />
           </span>
         }
         titulo="Yachay"
-        sub="Tu compañero para pensar distinto"
+        sub={t.yachay.sub}
         derecha={
-          <button className="icono-btn" aria-label="Nueva conversación" onClick={reiniciar}>
-            <Icon name="edit" size={18} />
-          </button>
+          <div className="fila" style={{ gap: 6 }}>
+            <button className="icono-btn" aria-label={t.yachay.leerVoz} aria-pressed={leerVoz} onClick={alternarVoz} style={{ color: leerVoz ? 'var(--teal)' : 'var(--tinta-2)' }}>
+              <Icon name={leerVoz ? 'volumen' : 'silencio'} size={19} />
+            </button>
+            <button className="icono-btn" aria-label={t.yachay.nueva} onClick={reiniciar}>
+              <Icon name="edit" size={18} />
+            </button>
+          </div>
         }
       />
       <div className="contenido">
         <p className="aviso peq">
-          Yachay no reemplaza a un psicólogo. Si te sientes muy mal, busca apoyo en Bienestar Universitario o llama a la{' '}
+          {avisoA}
           <a href="tel:113" style={{ fontWeight: 700, color: 'var(--terracota-osc)' }}>
-            Línea 113, opción 5
+            {t.ayuda.linea}
           </a>
-          .
+          {avisoB}
         </p>
         <div className="chat" aria-live="polite">
           {msgs.map((m, i) => (
@@ -134,7 +197,7 @@ export default function Yachay() {
             </div>
           ))}
           {escribiendo && (
-            <div className="burbuja yachay escribiendo" aria-label="Yachay está escribiendo">
+            <div className="burbuja yachay escribiendo" aria-label={t.yachay.escribiendo}>
               <span />
               <span />
               <span />
@@ -142,25 +205,36 @@ export default function Yachay() {
           )}
           {logro && !escribiendo && (
             <div className="tarjeta ocre" style={{ alignSelf: 'stretch', padding: 12 }}>
-              <p className="peq muted">Logro para tu diario</p>
+              <p className="peq muted">{t.yachay.logroPara}</p>
               <p style={{ fontWeight: 700, margin: '2px 0 10px' }}>{logro}</p>
               <div className="fila">
                 <button className="btn" style={{ minHeight: 44 }} onClick={() => anotar(true)}>
-                  <Icon name="book" size={18} /> Anotar en mi diario
+                  <Icon name="book" size={18} /> {t.yachay.anotarDiario}
                 </button>
                 <button className="btn claro" style={{ minHeight: 44, width: 'auto' }} onClick={() => anotar(false)}>
-                  No
+                  {t.yachay.no}
                 </button>
               </div>
             </div>
           )}
-          {opciones.length > 0 && !escribiendo && (
+          {opciones.length > 0 && !escribiendo && !oyendo && (
             <div className="rapidas">
               {opciones.map((o) => (
                 <button key={o} onClick={() => enviar(o)}>
                   {o}
                 </button>
               ))}
+            </div>
+          )}
+          {oyendo && (
+            <div className="escuchando" role="status">
+              <span className="barras-voz" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
+              </span>
+              {t.yachay.escuchando}
             </div>
           )}
           <div ref={fin} />
@@ -173,8 +247,11 @@ export default function Yachay() {
           enviar(texto);
         }}
       >
-        <input className="input" value={texto} onChange={(ev) => setTexto(ev.target.value)} placeholder="Escribe aquí…" aria-label="Mensaje para Yachay" maxLength={300} />
-        <button className="enviar" type="submit" disabled={!texto.trim() || escribiendo} aria-label="Enviar">
+        <button type="button" className={`micro${oyendo ? ' activo' : ''}`} aria-label={t.yachay.hablar} aria-pressed={oyendo} onClick={escucharAhora} disabled={escribiendo}>
+          <Icon name="mic" size={20} />
+        </button>
+        <input className="input" value={texto} onChange={(ev) => setTexto(ev.target.value)} placeholder={oyendo ? t.yachay.escuchando : t.yachay.escribe} aria-label={t.yachay.mensaje} maxLength={300} />
+        <button className="enviar" type="submit" disabled={!texto.trim() || escribiendo} aria-label={t.yachay.enviar}>
           <Icon name="send" size={20} />
         </button>
       </form>

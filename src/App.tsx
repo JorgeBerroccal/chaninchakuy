@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { NavCtx, PESTANAS, type Ruta } from './lib/nav';
-import { getEstado, registrarSesion } from './lib/store';
+import { escalon, getEstado, puntos, registrarSesion, useEstado } from './lib/store';
+import { aplicarTema, alCambiarSistema } from './lib/tema';
+import { Celebracion } from './components/Celebracion';
+import Camino from './screens/Camino';
 import { BarraNav } from './components/BarraNav';
 import Bienvenida from './screens/Bienvenida';
 import Registro from './screens/Registro';
@@ -21,6 +24,21 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const timer = useRef<number>();
   const ruta = pila[pila.length - 1];
+  const e = useEstado();
+
+  // Tema e idioma
+  useEffect(() => {
+    aplicarTema(e.ajustes.tema);
+    if (e.ajustes.tema !== 'sistema') return;
+    return alCambiarSistema(() => aplicarTema('sistema'));
+  }, [e.ajustes.tema]);
+  useEffect(() => {
+    document.documentElement.lang = e.ajustes.idioma === 'zh' ? 'zh-CN' : e.ajustes.idioma;
+  }, [e.ajustes.idioma]);
+
+  // Celebración al subir de escalón
+  const nivel = escalon(puntos(e)).n;
+  const celebrar = !!e.perfil && nivel > e.ajustes.nivelVisto && !['test', 'resultado', 'registro'].includes(ruta);
 
   const ir = useCallback((r: Ruta, op?: { reemplazar?: boolean; reiniciar?: boolean }) => {
     setPila((p) => {
@@ -84,7 +102,9 @@ export default function App() {
         {ruta === 'yachay' && <Yachay />}
         {ruta === 'progreso' && <Progreso />}
         {ruta === 'ajustes' && <Ajustes />}
+        {ruta === 'camino' && <Camino />}
         {conNav && <BarraNav />}
+        {celebrar && <Celebracion n={nivel} />}
         {toast && (
           <div className="toast" role="status">
             {toast}

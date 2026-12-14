@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { DIAS_ENTRE_TESTS, ITEMS, valorItem } from '../data/escala';
+import { valorItem } from '../data/escala';
 import { RETOS, RETOS_SEMANA } from '../data/retos';
 import { hoy, type Estado } from './store';
 
@@ -23,7 +23,7 @@ export function construirCSV(e: Estado): { mediciones: string; uso: string } {
   const cod = e.perfil?.codigo ?? '';
   const inicio = e.mediciones[0]?.fecha;
   const med = [
-    ['codigo', 'fecha', 'semana', 'puntaje', 'nivel', 'sexo', 'edad', 'ciclo', ...Array.from({ length: 10 }, (_, i) => `item${i + 1}`)],
+    ['codigo', 'fecha', 'semana', 'puntaje', 'nivel', 'sexo', 'edad', 'idioma', ...Array.from({ length: 10 }, (_, i) => `item${i + 1}`)],
     ...e.mediciones.map((m) => [
       cod,
       hoy(new Date(m.fecha)),
@@ -32,8 +32,8 @@ export function construirCSV(e: Estado): { mediciones: string; uso: string } {
       m.nivel,
       e.perfil?.sexo,
       e.perfil?.edad,
-      e.perfil?.ciclo,
-      ...m.respuestas.map((r, i) => valorItem(ITEMS[i], r)),
+      e.ajustes.idioma,
+      ...m.respuestas.map((r, i) => valorItem(i, r)),
     ]),
   ];
 
@@ -66,7 +66,8 @@ export function construirCSV(e: Estado): { mediciones: string; uso: string } {
   return { mediciones: csv(med), uso: csv(uso) };
 }
 
-export async function exportar(e: Estado): Promise<string> {
+/** Devuelve true si se compartió desde el celular, false si se descargó en el navegador. */
+export async function exportar(e: Estado): Promise<boolean> {
   const { mediciones, uso } = construirCSV(e);
   const cod = e.perfil?.codigo ?? 'datos';
   const stamp = hoy();
@@ -86,11 +87,11 @@ export async function exportar(e: Estado): Promise<string> {
     }
     await Share.share({
       title: 'Datos de Chaninchakuy',
-      text: `Datos anónimos (${cod}). Intervalo entre tests: ${DIAS_ENTRE_TESTS} días.`,
+      text: `Chaninchakuy · ${cod}`,
       files: uris,
-      dialogTitle: 'Enviar mis datos',
+      dialogTitle: 'Chaninchakuy',
     });
-    return 'Listo: elige dónde guardar o enviar tus archivos.';
+    return true;
   }
 
   // Navegador: descarga directa
@@ -102,5 +103,5 @@ export async function exportar(e: Estado): Promise<string> {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
-  return 'Se descargaron 2 archivos CSV.';
+  return false;
 }

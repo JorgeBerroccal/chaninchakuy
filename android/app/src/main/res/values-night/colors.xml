@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fondoApp">#17110E</color>
+    <color name="barraEstado">#2A1F19</color>
+    <color name="barraNavegacion">#231A15</color>
+</resources>

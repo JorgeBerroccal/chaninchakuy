@@ -28,6 +28,15 @@ const PATHS: Record<string, string> = {
   calendar: 'M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4',
   edit: 'M4 20h4L19 9l-4-4L4 16z',
   x: 'M6 6l12 12 M18 6L6 18',
+  dado: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8.5 8.5h.01 M15.5 8.5h.01 M12 12h.01 M8.5 15.5h.01 M15.5 15.5h.01',
+  mic: 'M9 3h6v11H9z M5 11a7 7 0 0 0 14 0 M12 18v3 M8 21h8',
+  volumen: 'M4 9v6h4l5 4V5L8 9z M16 9a4 4 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11',
+  silencio: 'M4 9v6h4l5 4V5L8 9z M17 9l5 6 M22 9l-5 6',
+  globo: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
+  luna: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
+  mapa: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15',
+  sol: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
+  gift: 'M3 9h18v4H3z M5 13h14v8H5z M12 9v12 M12 9c-2-4-6-4-6-1.5S10 9 12 9c2 0 6 1 6-1.5S14 5 12 9',
 };
 
 export type IconName = keyof typeof PATHS;

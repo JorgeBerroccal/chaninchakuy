@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERSION_CODE: ${{ github.run_number }}
-      VERSION_NAME: 1.0.${{ github.run_number }}
-      APP_VERSION: 1.0.${{ github.run_number }}
+      VERSION_NAME: 1.1.${{ github.run_number }}
+      APP_VERSION: 1.1.${{ github.run_number }}
     steps:
       - name: Descargar el código
         uses: actions/checkout@v5

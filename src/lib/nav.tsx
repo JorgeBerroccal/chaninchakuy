@@ -10,7 +10,8 @@ export type Ruta =
   | 'retos'
   | 'yachay'
   | 'progreso'
-  | 'ajustes';
+  | 'ajustes'
+  | 'camino';
 
 export const PESTANAS: Ruta[] = ['inicio', 'diario', 'retos', 'yachay', 'progreso'];
 
